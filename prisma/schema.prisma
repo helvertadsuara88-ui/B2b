@@ -1,0 +1,361 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  ADMIN
+  BUSINESS_OWNER
+  BUYER
+}
+
+enum ProductStatus {
+  DRAFT
+  ACTIVE
+  OUT_OF_STOCK
+  ARCHIVED
+}
+
+enum OrderStatus {
+  PENDING
+  CONFIRMED
+  PROCESSING
+  SHIPPED
+  DELIVERED
+  CANCELLED
+  REFUNDED
+}
+
+enum PostType {
+  UPDATE
+  PRODUCT_SHOWCASE
+  PROMOTION
+  EVENT
+  JOB_LISTING
+}
+
+enum LiveStatus {
+  SCHEDULED
+  LIVE
+  ENDED
+}
+
+model User {
+  id            String    @id @default(cuid())
+  email         String    @unique
+  emailVerified DateTime?
+  name          String?
+  image         String?
+  password      String?
+  role          UserRole  @default(BUYER)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  accounts Account[]
+  sessions Session[]
+  business Business?
+
+  sentMessages     Message[] @relation("SentMessages")
+  receivedMessages Message[] @relation("ReceivedMessages")
+
+  following  Follow[] @relation("Following")
+  followers  Follow[] @relation("Followers")
+
+  notifications Notification[]
+  orders        Order[]
+}
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String? @db.Text
+  access_token      String? @db.Text
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String? @db.Text
+  session_state     String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model Business {
+  id               String   @id @default(cuid())
+  userId           String   @unique
+  name             String
+  slug             String   @unique
+  description      String?  @db.Text
+  logo             String?
+  coverImage       String?
+  website          String?
+  phone            String?
+  address          String?
+  city             String?
+  country          String?
+  industry         String?
+  employeeCount    String?
+  foundedYear      Int?
+  isVerified       Boolean  @default(false)
+  verifiedAt       DateTime?
+  commissionRate   Float    @default(0.05)
+  stripeAccountId  String?
+  totalRevenue     Float    @default(0)
+  totalCommission  Float    @default(0)
+  rating           Float    @default(0)
+  reviewCount      Int      @default(0)
+  followerCount    Int      @default(0)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  user     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  products Product[]
+  posts    Post[]
+  lives    LiveSession[]
+  orders   Order[]   @relation("SellerOrders")
+  reviews  Review[]
+}
+
+model Product {
+  id            String        @id @default(cuid())
+  businessId    String
+  name          String
+  slug          String        @unique
+  description   String?       @db.Text
+  price         Float
+  comparePrice  Float?
+  currency      String        @default("USD")
+  images        String[]
+  category      String
+  tags          String[]
+  sku           String?
+  stock         Int           @default(0)
+  minOrder      Int           @default(1)
+  unit          String        @default("piece")
+  status        ProductStatus @default(ACTIVE)
+  isFeatured    Boolean       @default(false)
+  viewCount     Int           @default(0)
+  orderCount    Int           @default(0)
+  rating        Float         @default(0)
+  reviewCount   Int           @default(0)
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+
+  business   Business    @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  orderItems OrderItem[]
+  reviews    Review[]
+  postProducts PostProduct[]
+}
+
+model Post {
+  id          String    @id @default(cuid())
+  businessId  String
+  content     String    @db.Text
+  images      String[]
+  type        PostType  @default(UPDATE)
+  likeCount   Int       @default(0)
+  commentCount Int      @default(0)
+  shareCount  Int       @default(0)
+  viewCount   Int       @default(0)
+  isPublished Boolean   @default(true)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  business     Business      @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  comments     Comment[]
+  likes        Like[]
+  postProducts PostProduct[]
+}
+
+model PostProduct {
+  postId    String
+  productId String
+
+  post    Post    @relation(fields: [postId], references: [id], onDelete: Cascade)
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@id([postId, productId])
+}
+
+model Comment {
+  id        String   @id @default(cuid())
+  postId    String
+  userId    String
+  content   String   @db.Text
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  post Post @relation(fields: [postId], references: [id], onDelete: Cascade)
+}
+
+model Like {
+  id        String   @id @default(cuid())
+  postId    String
+  userId    String
+  createdAt DateTime @default(now())
+
+  post Post @relation(fields: [postId], references: [id], onDelete: Cascade)
+
+  @@unique([postId, userId])
+}
+
+model Follow {
+  id          String   @id @default(cuid())
+  followerId  String
+  followingId String
+  createdAt   DateTime @default(now())
+
+  follower  User @relation("Following", fields: [followerId], references: [id], onDelete: Cascade)
+  following User @relation("Followers", fields: [followingId], references: [id], onDelete: Cascade)
+
+  @@unique([followerId, followingId])
+}
+
+model Order {
+  id              String      @id @default(cuid())
+  orderNumber     String      @unique
+  buyerId         String
+  businessId      String
+  status          OrderStatus @default(PENDING)
+  subtotal        Float
+  commission      Float
+  commissionRate  Float
+  total           Float
+  currency        String      @default("USD")
+  shippingAddress Json?
+  notes           String?     @db.Text
+  stripePaymentId String?
+  paidAt          DateTime?
+  shippedAt       DateTime?
+  deliveredAt     DateTime?
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+
+  buyer      User        @relation(fields: [buyerId], references: [id])
+  business   Business    @relation("SellerOrders", fields: [businessId], references: [id])
+  items      OrderItem[]
+  commission_record Commission?
+}
+
+model OrderItem {
+  id          String  @id @default(cuid())
+  orderId     String
+  productId   String
+  quantity    Int
+  price       Float
+  total       Float
+
+  order   Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  product Product @relation(fields: [productId], references: [id])
+}
+
+model Commission {
+  id         String   @id @default(cuid())
+  orderId    String   @unique
+  amount     Float
+  rate       Float
+  status     String   @default("PENDING")
+  paidAt     DateTime?
+  createdAt  DateTime @default(now())
+
+  order Order @relation(fields: [orderId], references: [id])
+}
+
+model LiveSession {
+  id           String     @id @default(cuid())
+  businessId   String
+  title        String
+  description  String?    @db.Text
+  thumbnail    String?
+  status       LiveStatus @default(SCHEDULED)
+  scheduledAt  DateTime?
+  startedAt    DateTime?
+  endedAt      DateTime?
+  viewerCount  Int        @default(0)
+  peakViewers  Int        @default(0)
+  streamKey    String     @unique @default(cuid())
+  recordingUrl String?
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+
+  business Business       @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  messages LiveMessage[]
+}
+
+model LiveMessage {
+  id            String      @id @default(cuid())
+  liveSessionId String
+  userId        String
+  userName      String
+  userImage     String?
+  content       String
+  createdAt     DateTime    @default(now())
+
+  liveSession LiveSession @relation(fields: [liveSessionId], references: [id], onDelete: Cascade)
+}
+
+model Message {
+  id         String   @id @default(cuid())
+  senderId   String
+  receiverId String
+  content    String   @db.Text
+  isRead     Boolean  @default(false)
+  createdAt  DateTime @default(now())
+
+  sender   User @relation("SentMessages", fields: [senderId], references: [id], onDelete: Cascade)
+  receiver User @relation("ReceivedMessages", fields: [receiverId], references: [id], onDelete: Cascade)
+}
+
+model Review {
+  id         String   @id @default(cuid())
+  businessId String?
+  productId  String?
+  userId     String
+  rating     Int
+  comment    String?  @db.Text
+  createdAt  DateTime @default(now())
+
+  business Business? @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  product  Product?  @relation(fields: [productId], references: [id], onDelete: Cascade)
+}
+
+model Notification {
+  id        String   @id @default(cuid())
+  userId    String
+  type      String
+  title     String
+  message   String
+  link      String?
+  isRead    Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model Category {
+  id          String  @id @default(cuid())
+  name        String  @unique
+  slug        String  @unique
+  description String?
+  icon        String?
+  parentId    String?
+
+  parent   Category?  @relation("CategoryTree", fields: [parentId], references: [id])
+  children Category[] @relation("CategoryTree")
+}
